@@ -1,0 +1,57 @@
+
+name: Deploy SkillSwap
+
+on:
+  push:
+    branches:
+      - backend-sprint3
+
+permissions:
+  contents: read
+
+concurrency:
+  group: skillswap-deployment
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+          chmod 600 ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Deploy to alwaysdata
+        run: |
+          ssh -i ~/.ssh/deploy_key \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            skillswap@ssh-skillswap.alwaysdata.net 'bash -se' <<'REMOTE'
+
+          set -euo pipefail
+
+          cd ~/skillswap-repo
+
+          git pull --ff-only origin backend-sprint3
+
+          # Check PHP syntax
+          git ls-files -z -- '*.php' | xargs -0 -r -n1 php -l
+
+          # Deploy application files
+          git archive HEAD frontend backend | tar -x -C ~/skillswap-web
+
+          echo "Deployment successful!"
+
+          REMOTE
