@@ -42,7 +42,7 @@ $page = "";
             <div class="container">
 
                 <a class="navbar-brand fw-semibold fs-4"
-                   href="index.html">
+                   href="index.php">
                     SkillSwap
                 </a>
 

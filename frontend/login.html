@@ -13,7 +13,7 @@
     <!-- navigation -->
     <nav class="navbar bg-white border-bottom">
         <div class="container">
-            <a class="navbar-brand fw-semibold fs-4" href="index.html"> SkillSwap</a>
+            <a class="navbar-brand fw-semibold fs-4" href="index.php"> SkillSwap</a>
             <div class="d-flex gap-4">
                 <a class="nav-link" href="registrierung.html">Sign up</a>
             </div>
@@ -30,6 +30,11 @@
                 <!-- shown after a successful registration -->
                 <div id="registered" class="alert alert-success form-error" role="alert">
                     Account created! You can log in now.
+                </div>
+
+                <!-- shown after account deletion -->
+                <div id="account-deleted" class="alert alert-success form-error" role="alert">
+                    Your account has been successfully deleted.
                 </div>
 
                 <!-- shown when a page needs a login -->
