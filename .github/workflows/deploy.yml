@@ -44,7 +44,14 @@ jobs:
           cd ~/skillswap-repo
 
           git fetch origin alwaysdata_development:refs/remotes/origin/alwaysdata_development
-          git switch alwaysdata_development
+
+          # Create the deployment branch if it does not exist yet.
+          if git show-ref --verify --quiet refs/heads/alwaysdata_development; then
+            git switch alwaysdata_development
+          else
+            git switch -c alwaysdata_development origin/alwaysdata_development
+          fi
+
           git merge --ff-only origin/alwaysdata_development
 
           # Check PHP syntax
