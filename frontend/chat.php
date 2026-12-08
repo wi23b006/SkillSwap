@@ -1,39 +1,42 @@
-
 <?php
 
 session_start();
 
-require "../backend/datenbank.php";
-require "../backend/matches.php";
-require "../backend/cometchat.php";
-require "../backend/cometchat_config.php";
+header("Cache-Control: no-store, private");
 
-// only logged in users can open the chat
+require_once __DIR__ . "/../backend/datenbank.php";
+require_once __DIR__ . "/../backend/matches.php";
+
+// Only logged-in users can open the chat.
 if (!isset($_SESSION["user_id"])) {
     header("Location: login.html#login-required");
     exit;
 }
 
-// get the match id from the URL
-$match_id = (int) ($_GET["match"] ?? 0);
+$user_id = (int) $_SESSION["user_id"];
 
-// check if this match belongs to the logged in user
-$match = get_match($conn, $_SESSION["user_id"], $match_id);
+$match_id = filter_input(
+    INPUT_GET,
+    "match",
+    FILTER_VALIDATE_INT
+);
 
-// deny access if there is no matching relationship
+// Check if the match belongs to the logged-in user.
+$match = $match_id && $match_id > 0
+    ? get_match($conn, $user_id, $match_id)
+    : null;
+
 if (!$match) {
     header("Location: chats.php#chat-error");
     exit;
 }
 
-// get the matched user's CometChat ID
-$other_user_id = (int) $match["user_id"];
-$other_cometchat_uid = "skillswap_" . $other_user_id;
+// Generate a CSRF token for secure chat requests.
+if (empty($_SESSION["chat_csrf_token"])) {
+    $_SESSION["chat_csrf_token"] = bin2hex(random_bytes(32));
+}
 
-// create an auth token for the logged in user
-$auth_token = create_cometchat_auth_token(
-    $_SESSION["user_id"]
-);
+$csrf_token = $_SESSION["chat_csrf_token"];
 
 $page = "chats";
 
@@ -43,15 +46,16 @@ $name = htmlspecialchars(
     "UTF-8"
 );
 
-// prevent caching of pages containing auth tokens
-header("Cache-Control: no-store, private");
+session_write_close();
 
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
+
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
 
     <title>Chat with <?= $name ?> - SkillSwap</title>
 
@@ -67,11 +71,19 @@ header("Cache-Control: no-store, private");
 
     <link href="css/style.css" rel="stylesheet">
 
-    <!-- CometChat Widget v2 -->
-    <script
-        defer
-        src="https://cdn.jsdelivr.net/npm/@cometchat/chat-embed@2.x.x/dist/main.js"
-    ></script>
+    <style>
+        #chat-messages {
+            min-height: 300px;
+            max-height: 450px;
+            overflow-y: auto;
+            padding: 8px;
+        }
+
+        .message-text {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+    </style>
 
 </head>
 
@@ -84,24 +96,18 @@ header("Cache-Control: no-store, private");
         <div class="col-lg-8 mx-auto">
 
             <p>
-                <a href="chats.php">
-                    Back to my matches
-                </a>
+                <a href="chats.php">Back to my matches</a>
             </p>
 
             <div class="card">
 
                 <div class="card-body p-4">
 
-                    <h1 class="h4 d-flex align-items-center gap-3 mb-4">
+                    <h1 class="h4 d-flex align-items-center gap-3 text-break">
 
                         <span class="avatar" aria-hidden="true">
                             <?= htmlspecialchars(
-                                mb_substr(
-                                    $match["display_name"],
-                                    0,
-                                    1
-                                ),
+                                mb_substr($match["display_name"], 0, 1),
                                 ENT_QUOTES,
                                 "UTF-8"
                             ) ?>
@@ -111,21 +117,80 @@ header("Cache-Control: no-store, private");
 
                     </h1>
 
+                    <p class="small text-body-secondary mb-0">
+                        Messages are stored encrypted.
+                    </p>
+
                     <hr>
 
-                    <?php if ($auth_token): ?>
+                    <div id="chat-messages"
+                         role="log"
+                         aria-label="Chat messages"
+                         aria-live="polite"
+                         tabindex="0">
 
-                        <!-- CometChat appears here -->
-                        <div id="cometChatMount"></div>
+                        <p id="empty-chat"
+                           class="text-body-secondary text-center py-4">
+                            Loading messages...
+                        </p>
 
-                    <?php else: ?>
+                        <ol id="message-list"
+                            class="list-unstyled d-flex flex-column gap-3 mb-0">
+                        </ol>
 
-                        <div class="alert alert-danger">
-                            Chat could not be loaded.
-                            Please try again later.
+                    </div>
+
+                    <hr>
+
+                    <div id="chat-error"
+                         class="alert alert-danger"
+                         role="alert"
+                         hidden>
+                    </div>
+
+                    <form id="chat-form" method="POST">
+
+                        <label for="message"
+                               class="form-label fw-semibold">
+                            Your message
+                        </label>
+
+                        <textarea
+                            id="message"
+                            class="form-control mb-2"
+                            rows="3"
+                            maxlength="1000"
+                            placeholder="Write a message..."
+                            required
+                            disabled
+                        ></textarea>
+
+                        <div class="d-flex justify-content-between
+                                    align-items-center flex-wrap gap-2">
+
+                            <span id="remaining-messages"
+                                  class="small text-body-secondary">
+                                Loading message limit...
+                            </span>
+
+                            <button
+                                id="send-button"
+                                type="submit"
+                                class="btn btn-dark px-4 py-2"
+                                disabled
+                            >
+                                Send
+                            </button>
+
                         </div>
 
-                    <?php endif; ?>
+                    </form>
+
+                    <noscript>
+                        <p class="alert alert-warning mt-3">
+                            JavaScript is required to use the chat.
+                        </p>
+                    </noscript>
 
                 </div>
 
@@ -137,70 +202,335 @@ header("Cache-Control: no-store, private");
 
     <?php require "footer.php"; ?>
 
-    <?php if ($auth_token): ?>
+    <script>
 
-    <script type="module">
+        const matchId = <?= (int) $match_id ?>;
+        const currentUserId = <?= $user_id ?>;
 
-        const COMETCHAT_WIDGET_CONFIG = {
+        const otherUserName = <?= json_encode(
+            $match["display_name"],
+            JSON_HEX_TAG |
+            JSON_HEX_AMP |
+            JSON_HEX_APOS |
+            JSON_HEX_QUOT |
+            JSON_INVALID_UTF8_SUBSTITUTE
+        ) ?>;
 
-            // CometChat application
-            appID: <?= json_encode($cometchat_app_id) ?>,
-            region: <?= json_encode($cometchat_region) ?>,
+        const csrfToken = <?= json_encode($csrf_token) ?>;
 
-            // secure login using our PHP backend
-            mode: "authToken",
+        const apiUrl = "../backend/chat_api.php";
 
-            authToken: <?= json_encode(
-                $auth_token,
-                JSON_HEX_TAG |
-                JSON_HEX_AMP |
-                JSON_HEX_APOS |
-                JSON_HEX_QUOT
-            ) ?>,
+        const form = document.getElementById("chat-form");
+        const input = document.getElementById("message");
+        const sendButton = document.getElementById("send-button");
+        const messageList = document.getElementById("message-list");
+        const chatMessages = document.getElementById("chat-messages");
+        const emptyChat = document.getElementById("empty-chat");
+        const errorBox = document.getElementById("chat-error");
+        const remainingLabel = document.getElementById("remaining-messages");
 
-            // widget language
-            language: "en-US",
+        let remaining = 0;
+        let loading = false;
+        let sending = false;
+        let ready = false;
+        let previousMessages = null;
 
-            // embedded chat layout
-            mount: "#cometChatMount",
-            width: "100%",
-            height: "650px",
-            isDocked: false,
+        function showError(message) {
+            errorBox.textContent = message;
+            errorBox.hidden = false;
+        }
 
-            // open the matched user's conversation
-            chatType: "user",
+        function clearError() {
+            errorBox.hidden = true;
+            errorBox.textContent = "";
+        }
 
-            defaultChatID: <?= json_encode(
-                $other_cometchat_uid
-            ) ?>,
+        function updateControls() {
 
-            // do not automatically open another conversation
-            autoOpenFirstItem: false
-        };
+            input.disabled = !ready || remaining <= 0 || sending;
 
-        // initialize CometChat
-        window.addEventListener("load", () => {
+            sendButton.disabled =
+                !ready ||
+                remaining <= 0 ||
+                sending ||
+                input.value.trim() === "";
 
-            if (
-                typeof CometChatApp === "undefined" ||
-                !CometChatApp.CometChatAuth
-            ) {
-                document.getElementById(
-                    "cometChatMount"
-                ).textContent = "CometChat could not be loaded.";
+            if (ready) {
+                remainingLabel.textContent =
+                    remaining + "/20 messages remaining";
+            }
 
+            if (ready && remaining === 0) {
+                input.placeholder = "Message limit reached.";
+            }
+        }
+
+        // Display messages without interpreting them as HTML.
+        function renderMessages(messages) {
+
+            const snapshot = JSON.stringify(messages);
+
+            if (snapshot === previousMessages) {
                 return;
             }
 
-            CometChatApp.CometChatAuth.start(
-                COMETCHAT_WIDGET_CONFIG
+            const firstLoad = previousMessages === null;
+
+            const nearBottom =
+                chatMessages.scrollHeight -
+                chatMessages.scrollTop -
+                chatMessages.clientHeight < 80;
+
+            previousMessages = snapshot;
+
+            messageList.replaceChildren();
+
+            emptyChat.hidden = messages.length > 0;
+            emptyChat.textContent = "No messages yet. Say hello!";
+
+            for (const message of messages) {
+
+                const own =
+                    Number(message.sender_id) === currentUserId;
+
+                const item = document.createElement("li");
+
+                item.className = own
+                    ? "message message-own"
+                    : "message";
+
+                const heading = document.createElement("span");
+
+                heading.className =
+                    "d-block small fw-semibold mb-1";
+
+                heading.textContent =
+                    (own ? "You" : otherUserName) +
+                    " · " +
+                    message.created_at;
+
+                const content = document.createElement("div");
+
+                content.className = "message-text";
+                content.textContent = message.message;
+
+                item.append(heading, content);
+                messageList.appendChild(item);
+            }
+
+            if (firstLoad || nearBottom) {
+                chatMessages.scrollTop = chatMessages.scrollHeight;
+            }
+        }
+
+        // Mark displayed incoming messages as read.
+        async function markMessagesAsRead(messages) {
+
+            if (document.hidden) {
+                return;
+            }
+
+            const unreadMessages = messages.filter(message =>
+                Number(message.sender_id) !== currentUserId &&
+                !message.is_read
             );
+
+            if (unreadMessages.length === 0) {
+                return;
+            }
+
+            // Messages are already sorted by ID.
+            const lastMessageId =
+                unreadMessages[unreadMessages.length - 1].id;
+
+            try {
+
+                const response = await fetch(apiUrl, {
+
+                    method: "POST",
+                    credentials: "same-origin",
+                    cache: "no-store",
+
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRF-Token": csrfToken
+                    },
+
+                    body: JSON.stringify({
+                        action: "mark_read",
+                        match_id: matchId,
+                        last_message_id: lastMessageId
+                    })
+
+                });
+
+                const data = await response.json();
+
+                if (!response.ok || !data.success) {
+                    throw new Error(
+                        data.error || "Could not update read status."
+                    );
+                }
+
+            } catch (error) {
+
+                // Retry during the next automatic refresh.
+                console.error("Read status:", error.message);
+
+            }
+        }
+
+        // Load messages from the backend.
+        async function loadMessages(afterSend = false) {
+
+            if (loading || (sending && !afterSend)) {
+                return;
+            }
+
+            loading = true;
+
+            try {
+
+                const response = await fetch(
+                    apiUrl + "?match_id=" + matchId,
+                    {
+                        credentials: "same-origin",
+                        cache: "no-store"
+                    }
+                );
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(
+                        data.error || "Could not load messages."
+                    );
+                }
+
+                renderMessages(data.messages);
+
+                remaining = Number(data.remaining);
+                ready = true;
+
+                // Only mark messages returned by this request.
+                await markMessagesAsRead(data.messages);
+
+            } catch (error) {
+
+                ready = false;
+
+                showError(
+                    "Could not load the chat. " + error.message
+                );
+
+            } finally {
+
+                loading = false;
+                updateControls();
+
+            }
+        }
+
+        // Send a new message.
+        form.addEventListener("submit", async (event) => {
+
+            event.preventDefault();
+
+            const message = input.value.trim();
+
+            if (
+                !message ||
+                sending ||
+                loading ||
+                !ready ||
+                remaining <= 0
+            ) {
+                return;
+            }
+
+            sending = true;
+
+            clearError();
+            updateControls();
+
+            try {
+
+                const response = await fetch(apiUrl, {
+
+                    method: "POST",
+                    credentials: "same-origin",
+                    cache: "no-store",
+
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRF-Token": csrfToken
+                    },
+
+                    body: JSON.stringify({
+                        action: "send",
+                        match_id: matchId,
+                        message: message
+                    })
+
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(
+                        data.error || "Message could not be sent."
+                    );
+                }
+
+                input.value = "";
+
+                remaining = Math.max(0, remaining - 1);
+
+                await loadMessages(true);
+
+                chatMessages.scrollTop =
+                    chatMessages.scrollHeight;
+
+            } catch (error) {
+
+                showError(error.message);
+
+            } finally {
+
+                sending = false;
+
+                updateControls();
+
+                if (!input.disabled) {
+                    input.focus();
+                }
+
+            }
+        });
+
+        input.addEventListener("input", updateControls);
+
+        // Automatically refresh every five seconds.
+        setInterval(() => {
+
+            if (!document.hidden) {
+                loadMessages();
+            }
+
+        }, 5000);
+
+        // Refresh immediately when returning to the tab.
+        document.addEventListener("visibilitychange", () => {
+
+            if (!document.hidden) {
+                loadMessages();
+            }
 
         });
 
-    </script>
+        loadMessages();
 
-    <?php endif; ?>
+    </script>
 
 </body>
 </html>

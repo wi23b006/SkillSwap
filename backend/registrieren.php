@@ -40,7 +40,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             VALUES (?, ?, NOW(), ?)";
 
     $stmt = $conn->prepare($sql);
-    $version = "draft-1";
+    $version = "draft-2";
     $stmt->bind_param("sss", $email, $hash, $version);
 
     try {

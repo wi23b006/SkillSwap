@@ -1,10 +1,18 @@
+
 <?php
 
 function get_matches($conn, $user_id) {
 
-    // find all matches of the logged in user
+    // Find all matches and count unread incoming messages.
     $sql = "SELECT m.id, p.user_id, p.display_name,
-                   p.city, m.created_at
+                   p.city, m.created_at,
+                   (
+                       SELECT COUNT(*)
+                       FROM messages AS msg
+                       WHERE msg.match_id = m.id
+                       AND msg.sender_id = p.user_id
+                       AND msg.is_read = FALSE
+                   ) AS unread_count
             FROM matches AS m
             JOIN profiles AS p
                 ON p.user_id = IF(
@@ -20,18 +28,19 @@ function get_matches($conn, $user_id) {
     $stmt->bind_param("iii", $user_id, $user_id, $user_id);
     $stmt->execute();
 
-    // return all matches
-    return $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    // Return all matches with unread message counts.
+    $matches = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+
+    return $matches;
 }
 
 
-// get a specific match and check access
+// Get a specific match and check access.
 function get_match($conn, $user_id, $match_id) {
 
-    // get all matches of the logged in user
     $matches = get_matches($conn, $user_id);
 
-    // find the requested match
     foreach ($matches as $match) {
 
         if ($match["id"] == $match_id) {
@@ -39,6 +48,5 @@ function get_match($conn, $user_id, $match_id) {
         }
     }
 
-    // user does not belong to this match
     return null;
 }
