@@ -1,10 +1,9 @@
-
 name: Deploy SkillSwap
 
 on:
   push:
     branches:
-      - backend-sprint3
+      - alwaysdata_development
 
 permissions:
   contents: read
@@ -44,7 +43,9 @@ jobs:
 
           cd ~/skillswap-repo
 
-          git pull --ff-only origin backend-sprint3
+          git fetch origin alwaysdata_development:refs/remotes/origin/alwaysdata_development
+          git switch alwaysdata_development
+          git merge --ff-only origin/alwaysdata_development
 
           # Check PHP syntax
           git ls-files -z -- '*.php' | xargs -0 -r -n1 php -l
